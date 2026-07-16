@@ -1,9 +1,14 @@
 """Prompt text for meeting detail extraction."""
 
 
-def build_meeting_details_prompt(message: str, current_date: str) -> str:
+def build_meeting_details_prompt(
+    message: str,
+    current_date: str,
+    requester_timezone: str,
+) -> str:
     return (
         f"Today is {current_date}.\n\n"
+        f"Interpret requested times in {requester_timezone}.\n\n"
         "Extract the meeting details from the user's scheduling request.\n"
         "Resolve relative dates like tomorrow or next Tuesday using today's "
         "date.\n"

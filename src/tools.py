@@ -1,6 +1,7 @@
 """Mock calendar tools for the meeting scheduler."""
 
 from datetime import datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 
 WORKDAY_START = time(9, 0)
@@ -8,31 +9,32 @@ WORKDAY_END = time(17, 0)
 SLOT_INCREMENT_MINUTES = 30
 MAX_ALTERNATIVES = 3
 MAX_SEARCH_DAYS = 7
+MOCK_TIMEZONE = ZoneInfo("America/Los_Angeles")
 
 
 MOCK_CALENDARS = {
     "person-a@example.com": [
         {
-            "start": datetime(2026, 7, 15, 10, 0),
-            "end": datetime(2026, 7, 15, 11, 0),
+            "start": datetime(2026, 7, 15, 10, 0, tzinfo=MOCK_TIMEZONE),
+            "end": datetime(2026, 7, 15, 11, 0, tzinfo=MOCK_TIMEZONE),
         },
         {
-            "start": datetime(2026, 7, 16, 15, 0),
-            "end": datetime(2026, 7, 16, 16, 0),
+            "start": datetime(2026, 7, 16, 15, 0, tzinfo=MOCK_TIMEZONE),
+            "end": datetime(2026, 7, 16, 16, 0, tzinfo=MOCK_TIMEZONE),
         },
     ],
     "person-b@example.com": [
         {
-            "start": datetime(2026, 7, 15, 9, 0),
-            "end": datetime(2026, 7, 15, 9, 30),
+            "start": datetime(2026, 7, 15, 9, 0, tzinfo=MOCK_TIMEZONE),
+            "end": datetime(2026, 7, 15, 9, 30, tzinfo=MOCK_TIMEZONE),
         },
         {
-            "start": datetime(2026, 7, 15, 13, 0),
-            "end": datetime(2026, 7, 15, 14, 0),
+            "start": datetime(2026, 7, 15, 13, 0, tzinfo=MOCK_TIMEZONE),
+            "end": datetime(2026, 7, 15, 14, 0, tzinfo=MOCK_TIMEZONE),
         },
         {
-            "start": datetime(2026, 7, 16, 10, 30),
-            "end": datetime(2026, 7, 16, 11, 30),
+            "start": datetime(2026, 7, 16, 10, 30, tzinfo=MOCK_TIMEZONE),
+            "end": datetime(2026, 7, 16, 11, 30, tzinfo=MOCK_TIMEZONE),
         },
     ],
 }
@@ -151,7 +153,7 @@ def find_mutual_alternative_slots(
             "reason": "One or more mock calendars could not be found.",
         }
 
-    now = now or datetime.now()
+    now = now or datetime.now(requested_start.tzinfo)
     alternatives = []
     candidate_start = _round_up_to_increment(
         max(requested_start + timedelta(minutes=SLOT_INCREMENT_MINUTES), now)
@@ -239,7 +241,11 @@ def _round_up_to_increment(value: datetime) -> datetime:
 
 def _move_into_workday(value: datetime) -> datetime:
     if value.time() < WORKDAY_START:
-        return datetime.combine(value.date(), WORKDAY_START)
+        return datetime.combine(
+            value.date(),
+            WORKDAY_START,
+            tzinfo=value.tzinfo,
+        )
     if value.time() >= WORKDAY_END:
         return _next_workday_start(value)
 
@@ -247,4 +253,8 @@ def _move_into_workday(value: datetime) -> datetime:
 
 
 def _next_workday_start(value: datetime) -> datetime:
-    return datetime.combine(value.date() + timedelta(days=1), WORKDAY_START)
+    return datetime.combine(
+        value.date() + timedelta(days=1),
+        WORKDAY_START,
+        tzinfo=value.tzinfo,
+    )

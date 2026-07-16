@@ -2,6 +2,12 @@
 
 from langgraph.graph import END, START, StateGraph
 
+from src.nodes.approval import (
+    end_invitee_rejection_node,
+    handoff_alternative_to_requester_node,
+    route_after_approval_response,
+    validate_approval_response_node,
+)
 from src.nodes.booking import book_confirmed_slot_node
 from src.nodes.availability import (
     check_availability_node,
@@ -19,6 +25,11 @@ from src.nodes.intent import (
 from src.nodes.meeting_details import (
     extract_meeting_details_node,
     route_after_extraction,
+)
+from src.nodes.requester_approval import (
+    end_requester_rejection_node,
+    route_after_requester_response,
+    validate_requester_response_node,
 )
 from src.state import MeetingSchedulerState
 
@@ -78,5 +89,75 @@ def build_confirmation_graph():
     graph.add_node("book_confirmed_slot", book_confirmed_slot_node)
     graph.add_edge(START, "book_confirmed_slot")
     graph.add_edge("book_confirmed_slot", END)
+
+    return graph.compile()
+
+
+def build_approval_response_graph():
+    """Validate Person B's response before rejection handling or booking."""
+
+    graph = StateGraph(MeetingSchedulerState)
+    confirmation_graph = build_confirmation_graph()
+
+    graph.add_node("validate_approval_response", validate_approval_response_node)
+    graph.add_node("book_confirmed_slot", confirmation_graph)
+    graph.add_node(
+        "handoff_alternative_to_requester",
+        handoff_alternative_to_requester_node,
+    )
+    graph.add_node(
+        "find_alternatives_after_invitee_rejection",
+        find_alternative_slots_node,
+    )
+    graph.add_node("end_invitee_rejection", end_invitee_rejection_node)
+
+    graph.add_edge(START, "validate_approval_response")
+    graph.add_conditional_edges(
+        "validate_approval_response",
+        route_after_approval_response,
+        {
+            "confirm_original": "book_confirmed_slot",
+            "handoff_to_requester": "handoff_alternative_to_requester",
+            "find_alternatives": "find_alternatives_after_invitee_rejection",
+            "end_rejected_alternatives": "end_invitee_rejection",
+            "invalid_response": END,
+        },
+    )
+    graph.add_edge("book_confirmed_slot", END)
+    graph.add_edge("handoff_alternative_to_requester", END)
+    graph.add_edge("find_alternatives_after_invitee_rejection", END)
+    graph.add_edge("end_invitee_rejection", END)
+
+    return graph.compile()
+
+
+def build_requester_response_graph():
+    """Validate Person A's response to an invitee-selected alternative."""
+
+    graph = StateGraph(MeetingSchedulerState)
+    confirmation_graph = build_confirmation_graph()
+
+    graph.add_node(
+        "validate_requester_response",
+        validate_requester_response_node,
+    )
+    graph.add_node("book_confirmed_alternative", confirmation_graph)
+    graph.add_node(
+        "end_requester_rejection",
+        end_requester_rejection_node,
+    )
+
+    graph.add_edge(START, "validate_requester_response")
+    graph.add_conditional_edges(
+        "validate_requester_response",
+        route_after_requester_response,
+        {
+            "confirm_alternative": "book_confirmed_alternative",
+            "reject_alternative": "end_requester_rejection",
+            "invalid_response": END,
+        },
+    )
+    graph.add_edge("book_confirmed_alternative", END)
+    graph.add_edge("end_requester_rejection", END)
 
     return graph.compile()

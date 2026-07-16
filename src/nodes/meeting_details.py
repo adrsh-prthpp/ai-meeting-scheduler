@@ -1,6 +1,7 @@
 """Meeting detail extraction node for schedule requests."""
 
-from datetime import date
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from app.models import MeetingDetails
 from src.llm import get_llm
@@ -16,10 +17,18 @@ def extract_meeting_details_node(state: MeetingSchedulerState) -> dict[str, obje
             "error": "Meeting details can only be extracted for schedule requests.",
         }
 
+    requester_timezone = state.get("requester_timezone")
+    if requester_timezone is None:
+        return {
+            "meeting_details": None,
+            "error": "Requester timezone is required before extracting details.",
+        }
+
     extractor = get_llm().with_structured_output(MeetingDetails)
     prompt = build_meeting_details_prompt(
         state["message"],
-        date.today().isoformat(),
+        datetime.now(ZoneInfo(requester_timezone)).date().isoformat(),
+        requester_timezone,
     )
 
     try:

@@ -1,6 +1,7 @@
 """Availability-checking node for the meeting scheduler."""
 
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from src.state import MeetingSchedulerState
 from src.tools import check_mutual_availability, find_mutual_alternative_slots
@@ -9,6 +10,7 @@ from src.tools import check_mutual_availability, find_mutual_alternative_slots
 def check_availability_node(state: MeetingSchedulerState) -> dict[str, object]:
     meeting_details = state.get("meeting_details")
     requester_email = state.get("requester_email")
+    requester_timezone = state.get("requester_timezone")
 
     if meeting_details is None:
         return {
@@ -20,10 +22,16 @@ def check_availability_node(state: MeetingSchedulerState) -> dict[str, object]:
             "availability_result": None,
             "error": "Requester email is required before checking availability.",
         }
+    if requester_timezone is None:
+        return {
+            "availability_result": None,
+            "error": "Requester timezone is required before checking availability.",
+        }
 
     requested_start = datetime.combine(
         meeting_details.requested_date,
         meeting_details.requested_time,
+        tzinfo=ZoneInfo(requester_timezone),
     )
     availability_result = check_mutual_availability(
         requester_email,
@@ -77,6 +85,7 @@ def request_confirmation_node(state: MeetingSchedulerState) -> dict[str, object]
 
     return {
         "candidate_slots": [requested_start.isoformat()],
+        "proposal_type": "original",
         "awaiting_response_from": "invitee",
         "response": "That time is available. Confirm option 0 to book it.",
         "error": None,
@@ -87,6 +96,10 @@ def find_alternative_slots_node(state: MeetingSchedulerState) -> dict[str, objec
     availability_result = state.get("availability_result")
     meeting_details = state.get("meeting_details")
     requester_email = state.get("requester_email")
+    rejected_original = (
+        state.get("proposal_type") == "original"
+        and state.get("approval_action") == "reject"
+    )
 
     if not isinstance(availability_result, dict) or meeting_details is None:
         return {
@@ -127,16 +140,28 @@ def find_alternative_slots_node(state: MeetingSchedulerState) -> dict[str, objec
     candidate_slots = [slot["start"].isoformat() for slot in alternatives]
 
     if not candidate_slots:
+        response = (
+            "The invitee rejected the original slot, and no mutually "
+            "available alternatives were found."
+            if rejected_original
+            else "The requested time is unavailable, and no alternatives were found."
+        )
         return {
             "candidate_slots": [],
             "awaiting_response_from": None,
-            "response": "The requested time is unavailable, and no alternatives were found.",
+            "response": response,
             "error": None,
         }
 
+    response = (
+        "The invitee rejected the original slot. Here are some alternatives."
+        if rejected_original
+        else "The requested time is unavailable. Here are some alternatives."
+    )
     return {
         "candidate_slots": candidate_slots,
+        "proposal_type": "alternative",
         "awaiting_response_from": "invitee",
-        "response": "The requested time is unavailable. Here are some alternatives.",
+        "response": response,
         "error": None,
     }
