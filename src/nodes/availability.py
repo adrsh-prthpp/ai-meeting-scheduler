@@ -3,25 +3,40 @@
 from datetime import datetime
 
 from src.state import MeetingSchedulerState
-from src.tools import check_availability, find_alternative_slots
+from src.tools import check_mutual_availability, find_mutual_alternative_slots
 
 
 def check_availability_node(state: MeetingSchedulerState) -> dict[str, object]:
     meeting_details = state.get("meeting_details")
+    requester_email = state.get("requester_email")
+
     if meeting_details is None:
         return {
             "availability_result": None,
             "error": "Meeting details are required before checking availability.",
+        }
+    if requester_email is None:
+        return {
+            "availability_result": None,
+            "error": "Requester email is required before checking availability.",
         }
 
     requested_start = datetime.combine(
         meeting_details.requested_date,
         meeting_details.requested_time,
     )
-    availability_result = check_availability(
+    availability_result = check_mutual_availability(
+        requester_email,
+        str(meeting_details.invitee_email),
         requested_start,
         meeting_details.duration_minutes,
     )
+
+    if availability_result["missing_calendars"]:
+        return {
+            "availability_result": None,
+            "error": availability_result["reason"],
+        }
 
     return {
         "availability_result": availability_result,
@@ -48,7 +63,7 @@ def request_confirmation_node(state: MeetingSchedulerState) -> dict[str, object]
     if not isinstance(availability_result, dict):
         return {
             "candidate_slots": [],
-            "awaiting_confirmation": False,
+            "awaiting_response_from": None,
             "error": "Availability result is required before requesting confirmation.",
         }
 
@@ -56,13 +71,13 @@ def request_confirmation_node(state: MeetingSchedulerState) -> dict[str, object]
     if not isinstance(requested_start, datetime):
         return {
             "candidate_slots": [],
-            "awaiting_confirmation": False,
+            "awaiting_response_from": None,
             "error": "Requested start time is required before requesting confirmation.",
         }
 
     return {
         "candidate_slots": [requested_start.isoformat()],
-        "awaiting_confirmation": True,
+        "awaiting_response_from": "invitee",
         "response": "That time is available. Confirm option 0 to book it.",
         "error": None,
     }
@@ -71,40 +86,57 @@ def request_confirmation_node(state: MeetingSchedulerState) -> dict[str, object]
 def find_alternative_slots_node(state: MeetingSchedulerState) -> dict[str, object]:
     availability_result = state.get("availability_result")
     meeting_details = state.get("meeting_details")
+    requester_email = state.get("requester_email")
 
     if not isinstance(availability_result, dict) or meeting_details is None:
         return {
             "candidate_slots": [],
-            "awaiting_confirmation": False,
+            "awaiting_response_from": None,
             "error": "Availability result is required before finding alternatives.",
+        }
+    if requester_email is None:
+        return {
+            "candidate_slots": [],
+            "awaiting_response_from": None,
+            "error": "Requester email is required before finding alternatives.",
         }
 
     requested_start = availability_result.get("requested_start")
     if not isinstance(requested_start, datetime):
         return {
             "candidate_slots": [],
-            "awaiting_confirmation": False,
+            "awaiting_response_from": None,
             "error": "Requested start time is required before finding alternatives.",
         }
 
-    result = find_alternative_slots(
+    result = find_mutual_alternative_slots(
+        requester_email,
+        str(meeting_details.invitee_email),
         requested_start,
         meeting_details.duration_minutes,
     )
+
+    if result["missing_calendars"]:
+        return {
+            "candidate_slots": [],
+            "awaiting_response_from": None,
+            "error": result["reason"],
+        }
+
     alternatives = result["alternatives"]
     candidate_slots = [slot["start"].isoformat() for slot in alternatives]
 
     if not candidate_slots:
         return {
             "candidate_slots": [],
-            "awaiting_confirmation": False,
+            "awaiting_response_from": None,
             "response": "The requested time is unavailable, and no alternatives were found.",
             "error": None,
         }
 
     return {
         "candidate_slots": candidate_slots,
-        "awaiting_confirmation": True,
+        "awaiting_response_from": "invitee",
         "response": "The requested time is unavailable. Here are some alternatives.",
         "error": None,
     }

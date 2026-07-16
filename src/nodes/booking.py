@@ -8,6 +8,7 @@ from src.tools import book_meeting
 
 def book_confirmed_slot_node(state: MeetingSchedulerState) -> dict[str, object]:
     meeting_details = state.get("meeting_details")
+    requester_email = state.get("requester_email")
     selected_slot_index = state.get("selected_slot_index")
     candidate_slots = state.get("candidate_slots", [])
 
@@ -15,6 +16,11 @@ def book_confirmed_slot_node(state: MeetingSchedulerState) -> dict[str, object]:
         return {
             "booking_result": None,
             "error": "Meeting details are required before booking.",
+        }
+    if requester_email is None:
+        return {
+            "booking_result": None,
+            "error": "Requester email is required before booking.",
         }
     if selected_slot_index is None:
         return {
@@ -36,14 +42,15 @@ def book_confirmed_slot_node(state: MeetingSchedulerState) -> dict[str, object]:
         }
 
     booking_result = book_meeting(
-        meeting_details.participant,
+        requester_email,
+        str(meeting_details.invitee_email),
         start,
         meeting_details.duration_minutes,
     )
 
     return {
         "booking_result": booking_result,
-        "awaiting_confirmation": False,
+        "awaiting_response_from": None,
         "response": booking_result["reason"],
         "error": None,
     }

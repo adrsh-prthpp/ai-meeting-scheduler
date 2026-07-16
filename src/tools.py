@@ -10,29 +10,108 @@ MAX_ALTERNATIVES = 3
 MAX_SEARCH_DAYS = 7
 
 
-MOCK_BUSY_SLOTS = [
-    {
-        "start": datetime(2026, 7, 15, 9, 0),
-        "end": datetime(2026, 7, 15, 9, 30),
-    },
-    {
-        "start": datetime(2026, 7, 15, 13, 0),
-        "end": datetime(2026, 7, 15, 14, 0),
-    },
-    {
-        "start": datetime(2026, 7, 16, 10, 30),
-        "end": datetime(2026, 7, 16, 11, 30),
-    },
-]
+MOCK_CALENDARS = {
+    "person-a@example.com": [
+        {
+            "start": datetime(2026, 7, 15, 10, 0),
+            "end": datetime(2026, 7, 15, 11, 0),
+        },
+        {
+            "start": datetime(2026, 7, 16, 15, 0),
+            "end": datetime(2026, 7, 16, 16, 0),
+        },
+    ],
+    "person-b@example.com": [
+        {
+            "start": datetime(2026, 7, 15, 9, 0),
+            "end": datetime(2026, 7, 15, 9, 30),
+        },
+        {
+            "start": datetime(2026, 7, 15, 13, 0),
+            "end": datetime(2026, 7, 15, 14, 0),
+        },
+        {
+            "start": datetime(2026, 7, 16, 10, 30),
+            "end": datetime(2026, 7, 16, 11, 30),
+        },
+    ],
+}
 
 
-def check_availability(
+def check_mutual_availability(
+    requester_email: str,
+    invitee_email: str,
+    requested_start: datetime,
+    duration_minutes: int,
+) -> dict[str, bool | datetime | str | list[str] | None]:
+    requester_busy_slots = MOCK_CALENDARS.get(requester_email)
+    invitee_busy_slots = MOCK_CALENDARS.get(invitee_email)
+
+    missing_calendars = []
+    if requester_busy_slots is None:
+        missing_calendars.append("requester")
+    if invitee_busy_slots is None:
+        missing_calendars.append("invitee")
+
+    requested_end = requested_start + timedelta(minutes=duration_minutes)
+
+    if missing_calendars:
+        return {
+            "available": False,
+            "requester_available": None,
+            "invitee_available": None,
+            "conflicts": [],
+            "missing_calendars": missing_calendars,
+            "requested_start": requested_start,
+            "requested_end": requested_end,
+            "reason": "One or more mock calendars could not be found.",
+        }
+
+    requester_result = _check_calendar_availability(
+        requester_busy_slots,
+        requested_start,
+        duration_minutes,
+    )
+    invitee_result = _check_calendar_availability(
+        invitee_busy_slots,
+        requested_start,
+        duration_minutes,
+    )
+
+    requester_available = requester_result["available"] is True
+    invitee_available = invitee_result["available"] is True
+    conflicts = []
+
+    if not requester_available:
+        conflicts.append("requester")
+    if not invitee_available:
+        conflicts.append("invitee")
+
+    available = requester_available and invitee_available
+    reason = "Both calendars are available."
+    if not available:
+        reason = f"Requested time conflicts with: {', '.join(conflicts)}."
+
+    return {
+        "available": available,
+        "requester_available": requester_available,
+        "invitee_available": invitee_available,
+        "conflicts": conflicts,
+        "missing_calendars": [],
+        "requested_start": requested_start,
+        "requested_end": requested_end,
+        "reason": reason,
+    }
+
+
+def _check_calendar_availability(
+    busy_slots: list[dict[str, datetime]],
     requested_start: datetime,
     duration_minutes: int,
 ) -> dict[str, bool | datetime | str]:
     requested_end = requested_start + timedelta(minutes=duration_minutes)
 
-    for busy_slot in MOCK_BUSY_SLOTS:
+    for busy_slot in busy_slots:
         busy_start = busy_slot["start"]
         busy_end = busy_slot["end"]
 
@@ -52,11 +131,26 @@ def check_availability(
     }
 
 
-def find_alternative_slots(
+def find_mutual_alternative_slots(
+    requester_email: str,
+    invitee_email: str,
     requested_start: datetime,
     duration_minutes: int,
     now: datetime | None = None,
-) -> dict[str, list[dict[str, datetime]] | str]:
+) -> dict[str, list[dict[str, datetime]] | list[str] | str]:
+    missing_calendars = []
+    if requester_email not in MOCK_CALENDARS:
+        missing_calendars.append("requester")
+    if invitee_email not in MOCK_CALENDARS:
+        missing_calendars.append("invitee")
+
+    if missing_calendars:
+        return {
+            "alternatives": [],
+            "missing_calendars": missing_calendars,
+            "reason": "One or more mock calendars could not be found.",
+        }
+
     now = now or datetime.now()
     alternatives = []
     candidate_start = _round_up_to_increment(
@@ -72,7 +166,12 @@ def find_alternative_slots(
             candidate_start = _next_workday_start(candidate_start)
             continue
 
-        availability = check_availability(candidate_start, duration_minutes)
+        availability = check_mutual_availability(
+            requester_email,
+            invitee_email,
+            candidate_start,
+            duration_minutes,
+        )
         if availability["available"] is True:
             alternatives.append(
                 {
@@ -83,36 +182,45 @@ def find_alternative_slots(
 
         candidate_start += timedelta(minutes=SLOT_INCREMENT_MINUTES)
 
-    reason = "Found available alternative slots."
+    reason = "Found mutually available alternative slots."
     if not alternatives:
-        reason = "No available alternative slots found."
+        reason = "No mutually available alternative slots found."
 
     return {
         "alternatives": alternatives,
+        "missing_calendars": [],
         "reason": reason,
     }
 
 
 def book_meeting(
-    participant: str,
+    requester_email: str,
+    invitee_email: str,
     start: datetime,
     duration_minutes: int,
 ) -> dict[str, bool | datetime | str]:
     end = start + timedelta(minutes=duration_minutes)
-    availability = check_availability(start, duration_minutes)
+    availability = check_mutual_availability(
+        requester_email,
+        invitee_email,
+        start,
+        duration_minutes,
+    )
 
     if availability["available"] is not True:
         return {
             "booked": False,
-            "participant": participant,
+            "requester_email": requester_email,
+            "invitee_email": invitee_email,
             "start": start,
             "end": end,
-            "reason": "Selected slot is no longer available.",
+            "reason": f"Meeting not booked. {availability['reason']}",
         }
 
     return {
         "booked": True,
-        "participant": participant,
+        "requester_email": requester_email,
+        "invitee_email": invitee_email,
         "start": start,
         "end": end,
         "reason": "Meeting booked successfully.",

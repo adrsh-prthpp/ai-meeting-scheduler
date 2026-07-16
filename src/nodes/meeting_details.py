@@ -28,7 +28,7 @@ def extract_meeting_details_node(state: MeetingSchedulerState) -> dict[str, obje
     except Exception:
         return {
             "meeting_details": None,
-            "response": "Please provide the participant, date, time, and duration.",
+            "response": "Please provide the invitee email, date, time, and duration.",
             "error": None,
         }
 
