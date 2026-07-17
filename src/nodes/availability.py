@@ -3,11 +3,18 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from src.calendar_provider import (
+    CalendarAvailabilityProvider,
+    DEFAULT_CALENDAR_PROVIDER,
+)
 from src.state import MeetingSchedulerState
 from src.tools import check_mutual_availability, find_mutual_alternative_slots
 
 
-def check_availability_node(state: MeetingSchedulerState) -> dict[str, object]:
+def check_availability_node(
+    state: MeetingSchedulerState,
+    provider: CalendarAvailabilityProvider = DEFAULT_CALENDAR_PROVIDER,
+) -> dict[str, object]:
     meeting_details = state.get("meeting_details")
     requester_email = state.get("requester_email")
     requester_timezone = state.get("requester_timezone")
@@ -33,11 +40,13 @@ def check_availability_node(state: MeetingSchedulerState) -> dict[str, object]:
         meeting_details.requested_time,
         tzinfo=ZoneInfo(requester_timezone),
     )
+    required_participant = str(meeting_details.required_participants[0])
     availability_result = check_mutual_availability(
         requester_email,
-        str(meeting_details.invitee_email),
+        required_participant,
         requested_start,
         meeting_details.duration_minutes,
+        provider=provider,
     )
 
     if availability_result["missing_calendars"]:
@@ -92,7 +101,10 @@ def request_confirmation_node(state: MeetingSchedulerState) -> dict[str, object]
     }
 
 
-def find_alternative_slots_node(state: MeetingSchedulerState) -> dict[str, object]:
+def find_alternative_slots_node(
+    state: MeetingSchedulerState,
+    provider: CalendarAvailabilityProvider = DEFAULT_CALENDAR_PROVIDER,
+) -> dict[str, object]:
     availability_result = state.get("availability_result")
     meeting_details = state.get("meeting_details")
     requester_email = state.get("requester_email")
@@ -122,11 +134,13 @@ def find_alternative_slots_node(state: MeetingSchedulerState) -> dict[str, objec
             "error": "Requested start time is required before finding alternatives.",
         }
 
+    required_participant = str(meeting_details.required_participants[0])
     result = find_mutual_alternative_slots(
         requester_email,
-        str(meeting_details.invitee_email),
+        required_participant,
         requested_start,
         meeting_details.duration_minutes,
+        provider=provider,
     )
 
     if result["missing_calendars"]:

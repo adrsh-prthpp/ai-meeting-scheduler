@@ -1,7 +1,13 @@
 """LangGraph workflow wiring for the meeting scheduler."""
 
+from functools import partial
+
 from langgraph.graph import END, START, StateGraph
 
+from src.calendar_provider import (
+    CalendarAvailabilityProvider,
+    DEFAULT_CALENDAR_PROVIDER,
+)
 from src.nodes.approval import (
     end_invitee_rejection_node,
     handoff_alternative_to_requester_node,
@@ -34,14 +40,22 @@ from src.nodes.requester_approval import (
 from src.state import MeetingSchedulerState
 
 
-def build_graph():
+def build_graph(
+    provider: CalendarAvailabilityProvider = DEFAULT_CALENDAR_PROVIDER,
+):
     graph = StateGraph(MeetingSchedulerState)
 
     graph.add_node("classify_intent", classify_intent_node)
     graph.add_node("extract_meeting_details", extract_meeting_details_node)
-    graph.add_node("check_availability", check_availability_node)
+    graph.add_node(
+        "check_availability",
+        partial(check_availability_node, provider=provider),
+    )
     graph.add_node("request_confirmation", request_confirmation_node)
-    graph.add_node("find_alternative_slots", find_alternative_slots_node)
+    graph.add_node(
+        "find_alternative_slots",
+        partial(find_alternative_slots_node, provider=provider),
+    )
     graph.add_node("cancel", cancel_node)
     graph.add_node("reschedule", reschedule_node)
     graph.add_node("availability_placeholder", check_availability_placeholder_node)
@@ -83,21 +97,28 @@ def build_graph():
     return graph.compile()
 
 
-def build_confirmation_graph():
+def build_confirmation_graph(
+    provider: CalendarAvailabilityProvider = DEFAULT_CALENDAR_PROVIDER,
+):
     graph = StateGraph(MeetingSchedulerState)
 
-    graph.add_node("book_confirmed_slot", book_confirmed_slot_node)
+    graph.add_node(
+        "book_confirmed_slot",
+        partial(book_confirmed_slot_node, provider=provider),
+    )
     graph.add_edge(START, "book_confirmed_slot")
     graph.add_edge("book_confirmed_slot", END)
 
     return graph.compile()
 
 
-def build_approval_response_graph():
+def build_approval_response_graph(
+    provider: CalendarAvailabilityProvider = DEFAULT_CALENDAR_PROVIDER,
+):
     """Validate Person B's response before rejection handling or booking."""
 
     graph = StateGraph(MeetingSchedulerState)
-    confirmation_graph = build_confirmation_graph()
+    confirmation_graph = build_confirmation_graph(provider=provider)
 
     graph.add_node("validate_approval_response", validate_approval_response_node)
     graph.add_node("book_confirmed_slot", confirmation_graph)
@@ -107,7 +128,7 @@ def build_approval_response_graph():
     )
     graph.add_node(
         "find_alternatives_after_invitee_rejection",
-        find_alternative_slots_node,
+        partial(find_alternative_slots_node, provider=provider),
     )
     graph.add_node("end_invitee_rejection", end_invitee_rejection_node)
 
@@ -131,11 +152,13 @@ def build_approval_response_graph():
     return graph.compile()
 
 
-def build_requester_response_graph():
+def build_requester_response_graph(
+    provider: CalendarAvailabilityProvider = DEFAULT_CALENDAR_PROVIDER,
+):
     """Validate Person A's response to an invitee-selected alternative."""
 
     graph = StateGraph(MeetingSchedulerState)
-    confirmation_graph = build_confirmation_graph()
+    confirmation_graph = build_confirmation_graph(provider=provider)
 
     graph.add_node(
         "validate_requester_response",

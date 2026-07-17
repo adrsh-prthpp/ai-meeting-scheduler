@@ -40,7 +40,7 @@ def test_generated_slots_are_marked_as_alternatives():
         tzinfo=TEST_TIMEZONE,
     )
     meeting_details = MeetingDetails(
-        invitee_email="person-b@example.com",
+        required_participants=["person-b@example.com"],
         requested_date=date(2026, 7, 20),
         requested_time=time(9, 0),
         duration_minutes=30,

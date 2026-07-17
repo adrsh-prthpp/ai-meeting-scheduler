@@ -12,8 +12,10 @@ def build_meeting_details_prompt(
         "Extract the meeting details from the user's scheduling request.\n"
         "Resolve relative dates like tomorrow or next Tuesday using today's "
         "date.\n"
-        "Extract only these fields: invitee_email, requested_date, "
+        "Extract only these fields: required_participants, requested_date, "
         "requested_time, and duration_minutes.\n"
+        "For the current MVP, required_participants must contain exactly one "
+        "invitee email.\n"
         "Do not guess missing details.\n\n"
         f"User message: {message}"
     )

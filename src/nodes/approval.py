@@ -30,7 +30,8 @@ def validate_approval_response_node(
             "approval_validated": False,
             "error": "Responder email is required.",
         }
-    if responder_email.casefold() != str(meeting_details.invitee_email).casefold():
+    required_participant = str(meeting_details.required_participants[0])
+    if responder_email.casefold() != required_participant.casefold():
         return {
             "approval_validated": False,
             "error": "Only the invited participant can respond to this proposal.",

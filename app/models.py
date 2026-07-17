@@ -71,7 +71,7 @@ class IntentResult(BaseModel):
 class MeetingDetails(BaseModel):
     """Structured meeting details extracted from a schedule request."""
 
-    invitee_email: EmailStr
+    required_participants: list[EmailStr] = Field(min_length=1, max_length=1)
     requested_date: date
     requested_time: time
     duration_minutes: int = Field(gt=0, le=480)

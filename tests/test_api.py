@@ -39,7 +39,7 @@ def _pending_invitee_state():
     state.update(
         {
             "meeting_details": MeetingDetails(
-                invitee_email="person-b@example.com",
+                required_participants=["person-b@example.com"],
                 requested_date=date(2026, 7, 16),
                 requested_time=time(8, 0),
                 duration_minutes=30,

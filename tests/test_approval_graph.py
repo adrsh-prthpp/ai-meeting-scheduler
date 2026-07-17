@@ -13,7 +13,7 @@ def _approval_state(**overrides):
         "requester_email": "person-a@example.com",
         "requester_timezone": "America/Los_Angeles",
         "meeting_details": MeetingDetails(
-            invitee_email="person-b@example.com",
+            required_participants=["person-b@example.com"],
             requested_date=date(2026, 7, 16),
             requested_time=time(9, 0),
             duration_minutes=30,
