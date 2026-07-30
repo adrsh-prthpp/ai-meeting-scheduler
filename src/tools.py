@@ -1,7 +1,12 @@
 """Mock calendar tools for the meeting scheduler."""
 
 from datetime import datetime, time, timedelta
+from typing import cast
 
+from src.calendar_provider import (
+    CalendarAvailabilityProvider,
+    DEFAULT_CALENDAR_PROVIDER,
+)
 
 WORKDAY_START = time(9, 0)
 WORKDAY_END = time(17, 0)
@@ -10,32 +15,75 @@ MAX_ALTERNATIVES = 3
 MAX_SEARCH_DAYS = 7
 
 
-MOCK_CALENDARS = {
-    "person-a@example.com": [
-        {
-            "start": datetime(2026, 7, 15, 10, 0),
-            "end": datetime(2026, 7, 15, 11, 0),
-        },
-        {
-            "start": datetime(2026, 7, 16, 15, 0),
-            "end": datetime(2026, 7, 16, 16, 0),
-        },
-    ],
-    "person-b@example.com": [
-        {
-            "start": datetime(2026, 7, 15, 9, 0),
-            "end": datetime(2026, 7, 15, 9, 30),
-        },
-        {
-            "start": datetime(2026, 7, 15, 13, 0),
-            "end": datetime(2026, 7, 15, 14, 0),
-        },
-        {
-            "start": datetime(2026, 7, 16, 10, 30),
-            "end": datetime(2026, 7, 16, 11, 30),
-        },
-    ],
-}
+def check_group_availability(
+    participant_emails: list[str],
+    requested_start: datetime,
+    duration_minutes: int,
+    provider: CalendarAvailabilityProvider = DEFAULT_CALENDAR_PROVIDER,
+) -> dict[str, object]:
+    """Check whether every participant is available for a proposed slot."""
+
+    requested_end = requested_start + timedelta(minutes=duration_minutes)
+
+    if not participant_emails:
+        return {
+            "available": False,
+            "participant_availability": {},
+            "conflicts": [],
+            "missing_calendars": [],
+            "requested_start": requested_start,
+            "requested_end": requested_end,
+            "reason": "At least one participant is required.",
+        }
+
+    busy_periods = provider.get_busy_slots(
+        participant_emails,
+        requested_start,
+        requested_end,
+    )
+    participant_availability: dict[str, bool | None] = {}
+    conflicts: list[str] = []
+    missing_calendars: list[str] = []
+
+    for email in participant_emails:
+        busy_slots = busy_periods.get(email)
+        if busy_slots is None:
+            participant_availability[email] = None
+            missing_calendars.append(email)
+            continue
+
+        result = _check_calendar_availability(
+            busy_slots,
+            requested_start,
+            duration_minutes,
+        )
+        is_available = result["available"] is True
+        participant_availability[email] = is_available
+
+        if not is_available:
+            conflicts.append(email)
+
+    available = not missing_calendars and not conflicts
+
+    if missing_calendars:
+        reason = "One or more participant calendars could not be found."
+    elif conflicts:
+        reason = (
+            "Requested time conflicts with: "
+            f"{', '.join(conflicts)}."
+        )
+    else:
+        reason = "All participant calendars are available."
+
+    return {
+        "available": available,
+        "participant_availability": participant_availability,
+        "conflicts": conflicts,
+        "missing_calendars": missing_calendars,
+        "requested_start": requested_start,
+        "requested_end": requested_end,
+        "reason": reason,
+    }
 
 
 def check_mutual_availability(
@@ -43,17 +91,29 @@ def check_mutual_availability(
     invitee_email: str,
     requested_start: datetime,
     duration_minutes: int,
+    provider: CalendarAvailabilityProvider = DEFAULT_CALENDAR_PROVIDER,
 ) -> dict[str, bool | datetime | str | list[str] | None]:
-    requester_busy_slots = MOCK_CALENDARS.get(requester_email)
-    invitee_busy_slots = MOCK_CALENDARS.get(invitee_email)
+    group_result = check_group_availability(
+        [requester_email, invitee_email],
+        requested_start,
+        duration_minutes,
+        provider=provider,
+    )
+    participant_availability = cast(
+        dict[str, bool | None],
+        group_result["participant_availability"],
+    )
+    missing_emails = cast(
+        list[str],
+        group_result["missing_calendars"],
+    )
+    requested_end = cast(datetime, group_result["requested_end"])
 
     missing_calendars = []
-    if requester_busy_slots is None:
+    if requester_email in missing_emails:
         missing_calendars.append("requester")
-    if invitee_busy_slots is None:
+    if invitee_email in missing_emails:
         missing_calendars.append("invitee")
-
-    requested_end = requested_start + timedelta(minutes=duration_minutes)
 
     if missing_calendars:
         return {
@@ -67,19 +127,8 @@ def check_mutual_availability(
             "reason": "One or more mock calendars could not be found.",
         }
 
-    requester_result = _check_calendar_availability(
-        requester_busy_slots,
-        requested_start,
-        duration_minutes,
-    )
-    invitee_result = _check_calendar_availability(
-        invitee_busy_slots,
-        requested_start,
-        duration_minutes,
-    )
-
-    requester_available = requester_result["available"] is True
-    invitee_available = invitee_result["available"] is True
+    requester_available = participant_availability.get(requester_email) is True
+    invitee_available = participant_availability.get(invitee_email) is True
     conflicts = []
 
     if not requester_available:
@@ -137,11 +186,19 @@ def find_mutual_alternative_slots(
     requested_start: datetime,
     duration_minutes: int,
     now: datetime | None = None,
+    provider: CalendarAvailabilityProvider = DEFAULT_CALENDAR_PROVIDER,
 ) -> dict[str, list[dict[str, datetime]] | list[str] | str]:
+    requested_end = requested_start + timedelta(minutes=duration_minutes)
+    busy_periods = provider.get_busy_slots(
+        [requester_email, invitee_email],
+        requested_start,
+        requested_end,
+    )
+
     missing_calendars = []
-    if requester_email not in MOCK_CALENDARS:
+    if busy_periods.get(requester_email) is None:
         missing_calendars.append("requester")
-    if invitee_email not in MOCK_CALENDARS:
+    if busy_periods.get(invitee_email) is None:
         missing_calendars.append("invitee")
 
     if missing_calendars:
@@ -151,7 +208,7 @@ def find_mutual_alternative_slots(
             "reason": "One or more mock calendars could not be found.",
         }
 
-    now = now or datetime.now()
+    now = now or datetime.now(requested_start.tzinfo)
     alternatives = []
     candidate_start = _round_up_to_increment(
         max(requested_start + timedelta(minutes=SLOT_INCREMENT_MINUTES), now)
@@ -171,6 +228,7 @@ def find_mutual_alternative_slots(
             invitee_email,
             candidate_start,
             duration_minutes,
+            provider=provider,
         )
         if availability["available"] is True:
             alternatives.append(
@@ -198,6 +256,7 @@ def book_meeting(
     invitee_email: str,
     start: datetime,
     duration_minutes: int,
+    provider: CalendarAvailabilityProvider = DEFAULT_CALENDAR_PROVIDER,
 ) -> dict[str, bool | datetime | str]:
     end = start + timedelta(minutes=duration_minutes)
     availability = check_mutual_availability(
@@ -205,6 +264,7 @@ def book_meeting(
         invitee_email,
         start,
         duration_minutes,
+        provider=provider,
     )
 
     if availability["available"] is not True:
@@ -239,7 +299,11 @@ def _round_up_to_increment(value: datetime) -> datetime:
 
 def _move_into_workday(value: datetime) -> datetime:
     if value.time() < WORKDAY_START:
-        return datetime.combine(value.date(), WORKDAY_START)
+        return datetime.combine(
+            value.date(),
+            WORKDAY_START,
+            tzinfo=value.tzinfo,
+        )
     if value.time() >= WORKDAY_END:
         return _next_workday_start(value)
 
@@ -247,4 +311,8 @@ def _move_into_workday(value: datetime) -> datetime:
 
 
 def _next_workday_start(value: datetime) -> datetime:
-    return datetime.combine(value.date() + timedelta(days=1), WORKDAY_START)
+    return datetime.combine(
+        value.date() + timedelta(days=1),
+        WORKDAY_START,
+        tzinfo=value.tzinfo,
+    )

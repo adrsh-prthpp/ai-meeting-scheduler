@@ -2,11 +2,18 @@
 
 from datetime import datetime
 
+from src.calendar_provider import (
+    CalendarAvailabilityProvider,
+    DEFAULT_CALENDAR_PROVIDER,
+)
 from src.state import MeetingSchedulerState
 from src.tools import book_meeting
 
 
-def book_confirmed_slot_node(state: MeetingSchedulerState) -> dict[str, object]:
+def book_confirmed_slot_node(
+    state: MeetingSchedulerState,
+    provider: CalendarAvailabilityProvider = DEFAULT_CALENDAR_PROVIDER,
+) -> dict[str, object]:
     meeting_details = state.get("meeting_details")
     requester_email = state.get("requester_email")
     selected_slot_index = state.get("selected_slot_index")
@@ -41,11 +48,13 @@ def book_confirmed_slot_node(state: MeetingSchedulerState) -> dict[str, object]:
             "error": "Selected candidate slot is invalid.",
         }
 
+    required_participant = str(meeting_details.required_participants[0])
     booking_result = book_meeting(
         requester_email,
-        str(meeting_details.invitee_email),
+        required_participant,
         start,
         meeting_details.duration_minutes,
+        provider=provider,
     )
 
     return {
